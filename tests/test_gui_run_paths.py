@@ -18,8 +18,23 @@ class GuiRunPathsTests(unittest.TestCase):
             self.assertFalse(absolute.exists())  # Resolution is read-only.
 
     def center(self, folder):
-        center = SimpleNamespace(config_data={"logs_dir": str(Path(folder, "active"))},
-            preferences={}, language="en", footer=mock.Mock(), refresh_views=mock.Mock())
+        # Path-routing tests exercise an admitted, disposable legacy layout.
+        # Do not discover a real Steam installation or bypass the launch guard.
+        game = Path(folder, "game")
+        managed = game / "RimWorldWin64_Data/Managed/Assembly-CSharp.dll"
+        managed.parent.mkdir(parents=True)
+        managed.touch()
+        (game / "Data/Core").mkdir(parents=True)
+        (game / "RimWorldWin64.exe").touch()
+        (game / "UnityPlayer.dll").touch()
+        (game / "Version.txt").write_text("1.6.4871 rev591", encoding="ascii")
+        center = SimpleNamespace(
+            config_data={"logs_dir": str(Path(folder, "active")), "rimworld_path": str(game)},
+            preferences={},
+            language="en",
+            footer=mock.Mock(),
+            refresh_views=mock.Mock(),
+        )
         app.ControlCenter._configure_run_paths(center)
         return center
 
