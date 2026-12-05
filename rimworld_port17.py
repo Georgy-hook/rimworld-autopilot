@@ -256,6 +256,22 @@ def _running(executable: Path, profile: Path, port: int) -> None:
 
 def validate(root: Path, api_url: str, *, running: bool = False) -> Path:
     """Validate the 1.7 read/launch branch only. Never prepare or install anything."""
+    marker = ".laya-rimworld17-install.json"
+    profile = _profile()
+
+    def require_finished() -> None:
+        for folder in (root, profile):
+            _check(not os.path.lexists(folder / marker),
+                   f"Incomplete or active 1.7 mod installation. Check the backup recorded in {folder / marker}.")
+
+    require_finished()
+    result = _validate_installed(root, api_url, running=running)
+    require_finished()
+    return result
+
+
+def _validate_installed(root: Path, api_url: str, *, running: bool = False) -> Path:
+    """Read game, mod and profile bytes, also usable during setup's own final readback."""
     _check((root / "Data/Core").is_dir() and not any((root / marker).exists() for marker in
            ("RimWorldWin64.exe", "UnityPlayer.dll", "RimWorldWin64_Data")), "Missing Core or mixed Unity/1.7 layout.")
     for name, digest in GAME_FILES.items():

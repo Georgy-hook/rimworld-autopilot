@@ -112,7 +112,8 @@ class PreparationTests(unittest.TestCase):
         # stub replaces the expensive/offline actions. Only the test game/profile copies are visible.
         package = self.root / "source app"
         package.mkdir()
-        for name in ("Install.ps1", "rimworld_installation.py", "rimworld_port17.py", "VERSION"):
+        for name in ("Install.ps1", "rimworld_installation.py", "rimworld_port17.py", "VERSION",
+                     *(module.name for module in ROOT.glob("rimworld17_*.py"))):
             shutil.copyfile(ROOT / name, package / name)
         (package / "requirements.txt").touch()
         (package / "laya_runtime.py").write_text('from pathlib import Path\nPath(__file__).with_suffix(".called").touch()')
@@ -120,9 +121,11 @@ class PreparationTests(unittest.TestCase):
         shim.mkdir()
         (shim / "pip.py").write_text('from pathlib import Path\nPath(__file__).with_suffix(".called").touch()')
         (shim / "sitecustomize.py").write_text('import os,sys\nfrom pathlib import Path\nsys.path.insert(0, os.environ["FIXTURE_APP"])\n'
-                                                'import rimworld_port17 as p\np._profile = lambda: Path(os.environ["FIXTURE_PROFILE"])\n')
+                                                'import rimworld_port17 as p\np._profile = lambda: Path(os.environ["FIXTURE_PROFILE"])\n'
+                                                'import rimworld_installation as ri\nri._registry_paths = lambda: ([], [])\n')
         env = dict(os.environ, PYTHONPATH=str(shim), PIP_NO_INDEX="1", FIXTURE_APP=str(package),
                    FIXTURE_PROFILE=str(self.profile), PYTHONDONTWRITEBYTECODE="1")
+        env.update({"ProgramFiles": str(self.root / "unused"), "ProgramFiles(x86)": str(self.root / "unused32")})
         subprocess.run([sys.executable, "-B", "-m", "venv", "--without-pip", str(package / ".venv")], check=True)
         config = package / "rimworld-autopilot.json"
         previous = '{"device":"cpu","api_url":"http://localhost:9000","interval":23,"custom":"preserve"}'

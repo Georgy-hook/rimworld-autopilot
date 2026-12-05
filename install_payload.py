@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import shutil
 from pathlib import Path
-import rimworld_port17
+from rimworld17_packages import bundled_files
 from rimworld_installation import MOD_DEPENDENCIES, copy_mod_dependencies
 
 
@@ -17,6 +16,10 @@ RUNTIME_FILES = (
     "RimWorld-Autopilot-Setup.exe",
     "rimworld_installation.py",
     "rimworld_port17.py",
+    "rimworld17_packages.py",
+    "rimworld17_profile.py",
+    "rimworld17_install.py",
+    "rimworld17_transaction.py",
     "Prepare-RimWorld17.py",
     "SETUP-RIMWORLD17.md",
     "colony_architect.py",
@@ -76,15 +79,8 @@ MOD_FOLDERS = ("About", "Languages", "Libraries")
 
 
 def modern_payload_files(source: Path) -> list[Path]:
-    """Select runtime-only content; do not ship source/build trees in the application payload."""
-    paths = [Path("LICENSE")]
-    for folder in ("1.7", "About", "Languages", "ThirdParty"):
-        paths.extend(p.relative_to(source) for p in (source / folder).rglob("*") if p.is_file())
-    files = sorted(paths, key=Path.as_posix)
-    records = "".join(f"{path.as_posix()}\0{rimworld_port17._sha(source / path)}\n" for path in files)
-    if (len(files), hashlib.sha256(records.encode()).hexdigest()) != rimworld_port17.PACKAGES["RIMAPI"]:
-        raise ValueError("Invalid RIMAPI 1.12.0.1 runtime in vendor/RIMAPI-1.7; no files installed.")
-    return files
+    """Shared selection for both the app distribution and its installed mod configurator."""
+    return bundled_files(source)
 
 
 def copy_install_payload(source: Path, destination: Path) -> None:

@@ -117,7 +117,9 @@ def verify_payload(payload: Path, files: dict[str, str], mod17: dict[str, str], 
     actual_mod = {p[len(MOD17):]: h for p, h in packed.items() if p.startswith(MOD17)}
     compare(mod17, actual_mod, 'Installed 1.7 mod')
     roots = {p for p in packed if '/' not in p}
-    if roots != runtime_names or not {CONTROL, ASSISTANT, 'Prepare-RimWorld17.py', 'SETUP-RIMWORLD17.md', 'rimworld_port17.py'} <= roots:
+    required_setup = {CONTROL, ASSISTANT, 'Prepare-RimWorld17.py', 'SETUP-RIMWORLD17.md', 'rimworld_port17.py',
+                      'rimworld17_install.py', 'rimworld17_transaction.py', 'rimworld17_packages.py', 'rimworld17_profile.py'}
+    if roots != runtime_names or not required_setup <= roots:
         raise ValueError('Installed root disagrees with accepted runtime file list: ' + ', '.join(sorted(roots ^ runtime_names)))
     for name, value in packed.items():
         if name in roots or name.startswith(MOD17):
@@ -191,8 +193,13 @@ def main() -> None:
         execute([inspector, '-x', '-a', '-b', '-q', '-y', '-u', '-d' + str(unpacked), str(setup)], work, env, log)
         recovered = unpacked / '{app}'
         compare(expected, manifest(recovered), 'Extracted installer payload')
-        execute([py, '-s', '-B', '-c',
-                 "from pathlib import Path; import rimworld_port17; assert Path(rimworld_port17.__file__).resolve().parent == Path.cwd()"],
+        setup_imports = ('rimworld_port17', 'rimworld17_packages', 'rimworld17_profile',
+                         'rimworld17_transaction', 'rimworld17_install')
+        import_check = ('from importlib import import_module\n'
+                        'from pathlib import Path\n'
+                        f'for name in {setup_imports!r}:\n'
+                        '    assert Path(import_module(name).__file__).resolve().parent == Path.cwd()')
+        execute([py, '-s', '-B', '-c', import_check],
                 recovered, env, log)
         unexpected = set(p.name for p in unpacked.iterdir()) - {'{app}', 'install_script.iss'}
         if unexpected:

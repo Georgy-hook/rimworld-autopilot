@@ -49,7 +49,7 @@ All calls into the Laya decision model pass through one guard. Questions with ex
 
 ## Installer and uninstaller
 
-`installer/RimWorld-Autopilot.iss` produces the full versioned Windows installer. For 1.7 the assistant verifies separately prepared mods and the normal profile; it must not install the 1.6 mod into that game. See [the 1.7 installation guide](SETUP-RIMWORLD17.md). The legacy installation flow below refers to 1.6. The installer uses Inno Setup's modern dynamic Windows 11 style, follows the system light/dark preference, displays project-local portrait artwork, requests administrator rights for the Program Files destination and registers the normal Windows uninstaller. It:
+`installer/RimWorld-Autopilot.iss` produces the full versioned Windows installer. On 1.7 the assistant shows which mods and ordinary profile settings need to change, obtains the two pinned packages, and applies the changes after confirmation. It never installs the 1.6 mod into a 1.7 game. See [the 1.7 installation guide](SETUP-RIMWORLD17.md). The legacy installation flow below refers to 1.6. The installer uses Inno Setup's modern dynamic Windows 11 style, follows the system light/dark preference, displays project-local portrait artwork, requests administrator rights for the Program Files destination and registers the normal Windows uninstaller. It:
 
 1. chooses the Program Files destination and optional desktop shortcut;
 2. copies the application, bilingual UI and complete local artwork set;

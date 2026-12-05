@@ -16,8 +16,7 @@
 
 ## See Laya at work
 
-**0.0.9 adds RimWorld 1.7.5028 rev893 on Windows.** Follow the
-[1.7 install and upgrade guide](SETUP-RIMWORLD17.md) before starting Laya.
+**0.0.10 sets up both mods for RimWorld 1.7.5028 rev893 on Windows.** Select your game in the setup assistant and approve the proposed changes. No manual ZIP downloads or copying into `Mods` are required. See the [1.7 install and upgrade guide](SETUP-RIMWORLD17.md).
 The ordinary mod was checked on a real map, and the desktop panel connected to
 the installed game. This is a compatibility release, not an autonomous victory.
 The separate 1.6 installation path is still available.
@@ -78,7 +77,7 @@ The yellow bars show how Laya weighs the choices in front of it. The same view i
 
 You need **64-bit Windows 10 (version 1809 or newer) or Windows 11**, **RimWorld**, **Harmony**, and **Python 3.10–3.12**. An NVIDIA GPU is recommended for faster decisions; CPU mode is available. The first setup downloads Laya's model files, so it needs an internet connection and free disk space.
 
-**RimWorld 1.7:** Use the [1.7 install and upgrade guide](SETUP-RIMWORLD17.md) for both a fresh installation and an upgrade from 0.0.8. The supported configuration is **1.7.5028 rev893**, **Harmony for RimWorld 3.0.4.0** and **Autopilot RIMAPI 1.12.0.1**, with **Royalty, Ideology, Biotech and Anomaly** active. Other builds or active mod lists are not admitted. The assistant verifies your prepared mods and normal game profile; it does not convert saves, replace the 1.7 mods, or change your DLC list. Do not run the old setup assistant against a 1.7 installation.
+**RimWorld 1.7:** Close the game. Run the [latest Windows installer](https://github.com/Georgy-hook/rimworld-autopilot/releases/latest/download/RimWorld-Autopilot-Installer.exe), open its setup assistant and select the folder containing `RimWorld.exe`. The assistant offers to install **Autopilot RIMAPI 1.12.0.1** and **Harmony for RimWorld 3.0.4.0**. It checks SHA-256, backs up what it will replace and configures the local endpoint only with your approval. If those mods and settings are already correct, no mod download or replacement is needed. The verified game is **1.7.5028 rev893** with Core, Royalty, Ideology, Biotech and Anomaly, and no other installed expansions. See [setup, updates and rollback](SETUP-RIMWORLD17.md). The assistant does not convert saves.
 
 **RimWorld 1.6:** Follow the steps below for the legacy bundled mod.
 
@@ -103,12 +102,12 @@ Windows may identify the installer as an unknown publisher because this open-sou
 The first setup fetches the public `convaiinnovations/laya` checkpoint; later runs use the local cache. If the cache is empty, the app can download the files again. Model weights are not packed into the installer.
 
 If you move RimWorld later, stop Laya and the observer, close the game, then use
-**Settings → Open setup assistant** to choose the new game folder. Prepare the
-new location first for 1.7; for 1.6 the assistant can install the bundled mod.
+**Settings → Open setup assistant** to choose the new game folder. For 1.7 the
+assistant can install both required mods; for 1.6 it installs the legacy bundled mod.
 Your selected folder is stored in local `rimworld-autopilot.json`; configuring a
 new location preserves the active run/log folder. Previous mod copies are backed
 up under the Autopilot application's `mod-backups` on the 1.6 path, outside
-RimWorld's `Mods`. For 1.7 keep the manual backup described in the guide.
+RimWorld's `Mods`. For 1.7 keep the backup location reported by setup.
 
 Laya connects to the running game's local RIMAPI endpoint, normally
 `http://127.0.0.1:8765` for 1.7. The game folder identifies the installation;

@@ -1,4 +1,4 @@
-# Documentation index — RimWorld Autopilot 0.0.9
+# Documentation index — RimWorld Autopilot 0.0.10
 
 Start with the [RimWorld 1.7.5028 install and upgrade guide](../SETUP-RIMWORLD17.md) or see the [release notes](../RELEASE_NOTES.md) for the separate 1.6 path and earlier versions.
 A dated test result describes its tested

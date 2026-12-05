@@ -14,6 +14,7 @@ ROOT_FILES = {
     'Start-Preview.ps1', 'Prepare-RimWorld17.py', 'SETUP-RIMWORLD17.md',
     'requirements.txt', 'requirements-build.txt', 'laya-control.example.json', 'WINDOWS-RUNTIME-LICENSES.txt',
     'app_version.py', 'rimworld_installation.py', 'rimworld_laya.py', 'rimworld_port17.py', 'install_payload.py',
+    'rimworld17_packages.py', 'rimworld17_profile.py', 'rimworld17_install.py', 'rimworld17_transaction.py',
     'stream_observer.py', 'autopilot_control.py', 'autopilot_setup.py',
 }
 TOOLS = {

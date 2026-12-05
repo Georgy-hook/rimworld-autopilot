@@ -17,7 +17,7 @@ from typing import Any
 
 import colony_strategy as strategy
 import laya_preferences
-from rimworld_installation import require_launch_path
+from rimworld_installation import require_launch_path, windows_user_sid
 
 from .i18n import PRIORITY_TEXT, QUESTION_TEXT, doctrine_view, humanize, risk_text, tr
 from .services import (
@@ -636,6 +636,7 @@ class ControlCenter(tk.Tk):
         try:
             # Use setup from this release even if an old helper remains nearby.
             if getattr(sys, "frozen", False):
+                arguments += ["--original-user-sid", windows_user_sid()]
                 os.startfile(sys.executable, "runas", subprocess.list2cmdline(["--public-setup", *arguments]), str(BASE_DIR))
             elif (BASE_DIR / "autopilot_setup.py").is_file():
                 subprocess.Popen([sys.executable, str(BASE_DIR / "autopilot_setup.py"), *arguments], cwd=BASE_DIR,
@@ -1000,8 +1001,9 @@ def run() -> None:
         # status probe or observer is constructed during configuration.
         arguments = ["--public-setup", "--installed-dir", str(BASE_DIR), "--user-data-dir", str(DATA_DIR)]
         try:
+            arguments += ["--original-user-sid", windows_user_sid()]
             os.startfile(sys.executable, "runas", subprocess.list2cmdline(arguments), str(BASE_DIR))
-        except OSError as exc:
+        except (OSError, ValueError) as exc:
             messagebox.showerror(APP_NAME, str(exc))
     elif "--public-setup" in sys.argv[1:] or "--configure-install" in sys.argv[1:]:
         # Run our own release's setup code; a stale v0.0.8 helper must never

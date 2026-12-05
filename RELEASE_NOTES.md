@@ -1,3 +1,9 @@
+# 0.0.10 — 5 December 2026
+
+- The Windows setup assistant now obtains and installs both mods for RimWorld **1.7.5028 rev893**. Upgrading from 0.0.8 or 0.0.9 no longer requires finding ZIPs, extracting them or editing the ordinary mod configuration by hand.
+- Review the proposed changes and confirm once. Setup uses the verified bundled RIMAPI where possible and downloads any needed archive from its pinned GitHub release. Harmony comes from its maintainers. It checks the mods before applying changes, keeps a backup and leaves already-correct mods in place. The source installer supports `-InstallMods` for explicit approval.
+- The [setup and rollback guide](SETUP-RIMWORLD17.md) lists the supported DLC and load order. Neither the RIMAPI binaries nor the colony decision logic changed in this update. The 1.6 setup remains separate.
+
 # 0.0.9 — 5 December 2026
 
 ### RimWorld 1.7 compatibility

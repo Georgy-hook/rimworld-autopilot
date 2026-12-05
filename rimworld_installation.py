@@ -8,6 +8,7 @@ import os
 import re
 import shutil
 import stat
+import subprocess
 import tempfile
 from datetime import datetime
 from dataclasses import dataclass
@@ -283,11 +284,27 @@ def preparation_game(value: str | os.PathLike[str]) -> Path:
 @dataclass(frozen=True)
 class SetupTarget:
     game: Path
-    mode: str  # 1.6 installs the bundled mod; 1.7 only verifies the manually prepared installation.
+    mode: str
 
 
-def setup_target(selected: str | os.PathLike[str] = "") -> SetupTarget:
+def setup_target(selected: str | os.PathLike[str] = "", *, preinstall: bool = False) -> SetupTarget:
+    """Normally require a ready installation. Preinstall admits the exact game for inspection only."""
     def check(value):
+        if preinstall:
+            given = Path(os.path.expandvars(os.fspath(value).strip().strip('"'))).expanduser()
+            if given.name.casefold() in {GAME_EXE.casefold(), rimworld_port17.GAME_EXE.casefold()}:
+                if not given.is_file():
+                    raise ValueError(f"Selected game executable was not found: {given}")
+                root = given.parent.resolve()
+            else:
+                root = given.resolve()
+            if _game_version(root) == rimworld_port17.VERSION:
+                try:
+                    if given.absolute() != given.resolve():
+                        raise ValueError("Choose the actual game path, not a linked or redirected selection.")
+                    return SetupTarget(preparation_game(root), "1.7")
+                except (OSError, ValueError) as exc:
+                    raise UnsupportedGameError(root, rimworld_port17.VERSION, str(exc), launch=True) from exc
         root = require_launch_path(value, api_url=PUBLIC_API)
         if _game_version(root) == rimworld_port17.VERSION:
             return SetupTarget(root, "1.7")
@@ -299,6 +316,53 @@ def setup_target(selected: str | os.PathLike[str] = "") -> SetupTarget:
     if not paths:
         raise ValueError("RimWorld was not found. Select the installed game folder.")
     return check(paths[0])
+
+
+def windows_user_sid() -> str:
+    """Bind elevated setup to the original user even when account data paths are redirected."""
+    whoami = Path(os.environ["SystemRoot"]) / "System32/whoami.exe"
+    try:
+        result = subprocess.check_output([str(whoami), "/user", "/fo", "csv", "/nh"], timeout=5,
+                                         stderr=subprocess.DEVNULL, creationflags=subprocess.CREATE_NO_WINDOW)
+    except (OSError, subprocess.SubprocessError) as exc:
+        raise ValueError("Cannot verify the Windows user for setup.") from exc
+    match = re.search(rb',"(S-1-[0-9]+(?:-[0-9]+)+)"\s*$', result)
+    if not match:
+        raise ValueError("Cannot verify the Windows user for setup.")
+    return match.group(1).decode("ascii")
+
+
+def mod_setup_plan(target: SetupTarget) -> dict:
+    """No acquisition or target writes. The ordinary 1.6 flow has no 1.7 transaction."""
+    if target.mode == "1.6":
+        return {"game": str(target.game), "ready": True, "changes": [], "token": None}
+    from rimworld17_install import inspect_mods
+
+    plan = inspect_mods(target.game)
+    changes = plan["changes"]
+    allowed = {"Mods/RIMAPI", "Mods/Harmony", "Config/ModsConfig.xml", "Config/Mod_RIMAPI_RIMAPI_Mod.xml"}
+    if (Path(plan["game"]) != target.game or not isinstance(changes, list) or not set(changes) <= allowed
+            or len(set(changes)) != len(changes) or type(plan["ready"]) is not bool or plan["ready"] != (not changes)
+            or not isinstance(plan["token"], str) or not plan["token"]):
+        raise ValueError("Invalid 1.7 change plan. No installation was authorized.")
+    return plan
+
+
+def apply_mod_setup(target: SetupTarget, token: str, application: Path, data: Path, *, progress=None) -> dict:
+    """Apply only the reviewed token. Never rediscover another game or refresh consent."""
+    if target.mode != "1.7" or not token:
+        raise ValueError("An explicit confirmation for this specific 1.7 change plan is required.")
+    validate_setup_locations(target, application, data)
+    backups = data / "mod-backups"
+    validate_setup_locations(target, application, backups)
+    from rimworld17_install import install_mods
+
+    vendor = application / "vendor/RIMAPI-1.7"
+    result = install_mods(target.game, expected_token=token, backup_root=backups,
+                          bundled=vendor if vendor.is_dir() else None, progress=progress)
+    if result.get("ready") is not True:
+        raise ValueError("The 1.7 mod transaction did not report a ready installation.")
+    return result
 
 
 def setup_config(install_dir: Path, config_path: Path, target: SetupTarget, device: str) -> None:
@@ -415,12 +479,15 @@ def install_mod(source: Path, game: Path, backup_root: Path) -> Path:
     return target
 
 
-if __name__ == "__main__":
+def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--validate", default="")
     modes = parser.add_mutually_exclusive_group()
     modes.add_argument("--launch-check", action="store_true", help="Read-only admission for the control center")
     modes.add_argument("--setup-check", action="store_true", help="Validate a prepared game, without installing anything")
+    modes.add_argument("--setup-plan", action="store_true", help="Read-only setup preview, including a fresh 1.7 game")
+    modes.add_argument("--apply-setup-mods", action="store_true", help="Apply a specifically confirmed 1.7 mod plan")
+    parser.add_argument("--plan-token", help="Token from the exact preview that was confirmed")
     modes.add_argument("--configure-source", type=Path, metavar="DIR", help="Save source-mode application settings (no game writes)")
     parser.add_argument("--running", action="store_true", help="Also verify the 1.7 listener and its owning game/profile")
     parser.add_argument("--api-url", default="http://127.0.0.1:8765")
@@ -436,6 +503,23 @@ if __name__ == "__main__":
             parser.error("--running requires --launch-check, which cannot be combined with installation")
         if args.launch_check:
             print(require_launch_path(args.validate, api_url=args.api_url, running=args.running))
+            raise SystemExit(0)
+        if args.setup_plan or args.apply_setup_mods:
+            if args.apply_setup_mods and not (args.validate and args.application_dir and args.plan_token):
+                parser.error("--apply-setup-mods requires --validate, --application-dir and --plan-token")
+            target = setup_target(args.validate, preinstall=True)
+            if args.application_dir:
+                validate_setup_locations(target, args.application_dir, args.application_dir)
+            if args.setup_plan:
+                plan = mod_setup_plan(target)
+                print(json.dumps(dict(plan, path=str(target.game), mode=target.mode), ensure_ascii=True))
+            else:
+                result = apply_mod_setup(target, args.plan_token, args.application_dir, args.application_dir,
+                                         progress=lambda text: print(text, flush=True))
+                if result["backup"]:
+                    print(f"Backup: {result['backup']}", flush=True)
+                if setup_target(target.game) != target:
+                    raise ValueError("The selected game changed during installation.")
             raise SystemExit(0)
         if args.setup_check or args.configure_source:
             target = setup_target(args.validate)
@@ -455,5 +539,9 @@ if __name__ == "__main__":
             print(install_mod(args.install_mod, args.game, args.backup_root))
             raise SystemExit(0)
         print(require_game_path(args.validate))
-    except (ValueError, OSError) as error:
+    except (ValueError, OSError, RuntimeError, ImportError) as error:
         parser.exit(1, f"{error}\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -4,7 +4,9 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import subprocess
+import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
@@ -233,9 +235,12 @@ class Port17LaunchTests(unittest.TestCase):
         application_config = base / "rimworld-autopilot.json"
         old = '{"api_url":"http://localhost:9999", "logs_dir":"keep", "device":"auto"}'
         application_config.write_text(old)
-        setup_window = SimpleNamespace(_emit=mock.Mock(), _run=mock.Mock(), t=lambda key: setup_app.SETUP_TEXT["en"][key])
+        setup_window = SimpleNamespace(original_sid="player", _emit=mock.Mock(), _run=mock.Mock(),
+                                       t=lambda key: setup_app.SETUP_TEXT["en"][key])
         with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(local)}), \
                 mock.patch.object(app.sys, "frozen", True, create=True), \
+                mock.patch.object(app, "windows_user_sid", return_value="player"), \
+                mock.patch.object(setup_app, "windows_user_sid", return_value="player"), \
                 mock.patch.object(app, "BASE_DIR", base), mock.patch.object(app, "DATA_DIR", data), \
                 mock.patch.object(setup_app, "_source_root", return_value=base), \
                 mock.patch.object(setup_app, "install_mod") as legacy, \
@@ -245,7 +250,8 @@ class Port17LaunchTests(unittest.TestCase):
             app.run()
             create_panel.assert_not_called()
             elevate.assert_called_once_with(app.sys.executable, "runas", subprocess.list2cmdline([
-                "--public-setup", "--installed-dir", str(base), "--user-data-dir", str(data)]), str(base))
+                "--public-setup", "--installed-dir", str(base), "--user-data-dir", str(data),
+                "--original-user-sid", "player"]), str(base))
             with mock.patch.object(app.sys, "argv", ["current.exe", "--public-setup"]), \
                     mock.patch.object(setup_app, "run") as configure:
                 app.run()
@@ -277,6 +283,189 @@ class Port17LaunchTests(unittest.TestCase):
             self.assertEqual(setup_window._emit.call_args.args[0], "error")
             self.assertEqual(config.read_text(), '{"custom": 77}')
             writer.assert_not_called()
+
+    def test_fresh_gui_decline_then_apply_exact_reviewed_plan_before_packages(self):
+        # An isolated stand-in for the transaction service; real selectors, GUI, config and readback.
+        base = self.game.parent / "application"
+        base.mkdir()
+        vendor = base / "vendor/RIMAPI-1.7"
+        vendor.mkdir(parents=True)
+        installed = self.game / "Mods/RIMAPI"
+        staged = base / "test-input"
+        installed.rename(staged)
+        self.assertEqual(installation.setup_target(self.game, preinstall=True).mode, "1.7")
+        self.assertEqual(setup_app._default_rimworld(), self.game)
+        with self.assertRaises(installation.UnsupportedGameError):
+            installation.setup_target(self.game)
+        with self.assertRaises(installation.UnsupportedGameError):
+            self.check()
+        changes = ["Mods/RIMAPI"]
+        service = SimpleNamespace(inspect_mods=mock.Mock(return_value={"game": str(self.game), "changes": changes,
+                                  "token": "reviewed", "ready": False}), install_mods=mock.Mock())
+        events = []
+        window = SimpleNamespace(rimworld_var=mock.Mock(), install_var=mock.Mock(), user_data_dir=None, original_sid=None,
+                                 device_code="cpu", shortcut_var=mock.Mock(), status=mock.Mock(), game_help=mock.Mock(),
+                                 progress=mock.Mock(), install_button=mock.Mock(), _find_python=mock.Mock(return_value=Path("python.exe")),
+                                 _install=mock.Mock(), _run=lambda *_: events.append("dependency"),
+                                 _emit=lambda kind, value: events.append((kind, value)), t=lambda key: setup_app.SETUP_TEXT["en"][key])
+        window.rimworld_var.get.return_value = str(self.game)
+        window.install_var.get.return_value = str(base)
+        window.shortcut_var.get.return_value = False
+        with mock.patch.dict(sys.modules, {"rimworld17_install": service}), mock.patch.object(setup_app, "_source_root", return_value=base), \
+                mock.patch.object(setup_app.messagebox, "askyesno", return_value=False) as question, \
+                mock.patch.object(setup_app.threading, "Thread") as worker:
+            setup_app.SetupWindow._refresh_game_help(window)
+            service.inspect_mods.assert_not_called()
+            setup_app.SetupWindow._begin(window)
+            service.inspect_mods.assert_called_once_with(self.game)
+            arguments = question.call_args.args[1]
+            for important in (*changes, "Close RimWorld", "RIMAPI 1.12.0.1", "Harmony 3.0.4.0", "mod-backups"):
+                self.assertIn(important, arguments)
+            self.assertEqual(question.call_args.kwargs["default"], "no")
+            window._find_python.assert_not_called()
+            worker.assert_not_called()
+            service.install_mods.assert_not_called()
+            self.assertFalse(installed.exists())
+            self.assertFalse((base / "mod-backups").exists())
+            question.return_value = True
+            setup_app.SetupWindow._begin(window)
+            approved = worker.call_args.kwargs["args"]
+            self.assertEqual(approved[-2:], ("reviewed", "1.7"))
+            service.install_mods.assert_not_called()  # The UI thread never writes.
+
+            def commit(game, *, expected_token, backup_root, bundled, progress):
+                self.assertEqual((game, expected_token, backup_root, bundled), (self.game, "reviewed", base / "mod-backups", vendor))
+                progress("verified acquisition")
+                self.assertNotIn("dependency", events)
+                staged.rename(installed)
+                return {"ready": True, "backup": str(backup_root / "session"), "changed": changes}
+
+            service.install_mods.side_effect = ValueError("Plan changed; review again.")
+            setup_app.SetupWindow._install(window, *approved)
+            self.assertIn("Plan changed", events[-1][1])
+            self.assertNotIn("dependency", events)
+            self.assertFalse((base / "rimworld-autopilot.json").exists())
+            service.install_mods.side_effect = commit
+            setup_app.SetupWindow._install(window, *approved)
+            self.assertEqual(events[-1][0], "done")
+            self.assertIn(str(base / "mod-backups/session"), events[-1][1])
+            self.assertIn(("status", "verified acquisition"), events)
+            self.assertEqual(json.loads((base / "rimworld-autopilot.json").read_text())["api_url"], installation.PUBLIC_API)
+            # Strictly ready on repeat: no mod dialog or transaction.
+            service.inspect_mods.return_value.update(changes=[], ready=True)
+            question.reset_mock()
+            service.install_mods.reset_mock()
+            setup_app.SetupWindow._begin(window)
+            question.assert_not_called()
+            setup_app.SetupWindow._install(window, *worker.call_args.kwargs["args"])
+            service.install_mods.assert_not_called()
+            self.assertEqual(events[-1][0], "done")
+
+    def test_foreign_sid_cannot_inspect_or_consume_token_even_with_same_data_dir(self):
+        base = self.game.parent / "app"
+        base.mkdir()
+        local = self.game.parent / "local"
+        data = local / setup_app.PRODUCT_NAME
+        window = SimpleNamespace(original_sid="non-admin player", user_data_dir=data, rimworld_var=mock.Mock(), install_var=mock.Mock(),
+                                 _find_python=mock.Mock(), _run=mock.Mock(), _emit=mock.Mock(), t=lambda key:setup_app.SETUP_TEXT["en"][key])
+        window.rimworld_var.get.return_value = str(self.game)
+        window.install_var.get.return_value = str(base)
+        with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(local)}), mock.patch.object(sys, "frozen", True, create=True), \
+                mock.patch.object(setup_app, "_source_root", return_value=base), mock.patch.object(setup_app, "windows_user_sid", return_value="other user"), \
+                mock.patch.object(setup_app, "mod_setup_plan") as preview, mock.patch.object(setup_app, "apply_mod_setup") as change, \
+                mock.patch.object(setup_app.messagebox, "showerror") as error:
+            setup_app.SetupWindow._begin(window)
+            self.assertIn("Windows user", error.call_args.args[1])
+            preview.assert_not_called()
+            setup_app.SetupWindow._install(window, Path("inert"), self.game, base, "cpu", False, data, "reviewed", "1.7")
+            self.assertEqual(window._emit.call_args.args[0], "error")
+            change.assert_not_called()
+            window._run.assert_not_called()
+            self.assertFalse(data.exists())
+
+    @unittest.skipUnless(os.name == "nt", "Windows source setup")
+    def test_source_powershell_previews_refuses_then_installs_and_skips_ready_mods(self):
+        # Actual PowerShell, actual Python CLI, real initial/final game checks. The wrapper only supplies
+        # synthetic pins and a temporary ordinary profile to the subprocess; the transaction is a stub.
+        package = self.game.parent / "источник с пробелами"
+        package.mkdir()
+        original = Path(installation.__file__).parent
+        for name in ("Install.ps1", "rimworld_port17.py", "VERSION"):
+            shutil.copyfile(original / name, package / name)
+        shutil.copyfile(original / "rimworld_installation.py", package / "fixture_selector.py")
+        (package / "inputs.json").write_text(json.dumps({"core": installation.CORE17, "engine": port.GAME_FILES,
+                                                        "packages": port.PACKAGES, "profile": str(self.profile)}))
+        (package / "rimworld_installation.py").write_text('''import json
+from pathlib import Path
+import fixture_selector
+import rimworld_port17 as port
+inputs = json.loads(Path(__file__).with_name("inputs.json").read_text())
+fixture_selector.CORE17 = inputs["core"]
+port.GAME_FILES = inputs["engine"]
+port.PACKAGES = inputs["packages"]
+port._profile = lambda: Path(inputs["profile"])
+if __name__ == "__main__":
+    fixture_selector.main()
+''')
+        (package / "rimworld17_install.py").write_text('''from pathlib import Path
+base = Path(__file__).parent
+
+def inspect_mods(game):
+    ready = (game / "Mods/RIMAPI").is_dir()
+    return {"game": str(game), "ready": ready, "changes": [] if ready else ["Mods/RIMAPI"], "token": "fixture-plan"}
+
+def install_mods(game, *, expected_token, backup_root, bundled, progress):
+    assert expected_token == "fixture-plan" and backup_root == base / "mod-backups" and bundled is None
+    if (base / "drift").exists():
+        raise ValueError("Plan changed after approval")
+    progress("Staging packages: {not json}")
+    (base / "staged").rename(game / "Mods/RIMAPI")
+    (base / "committed-once").open("x").close()
+    return {"ready": True, "backup": str(backup_root / "test-backup"), "changed": ["Mods/RIMAPI"]}
+''')
+        (package / "requirements.txt").touch()
+        (package / "laya_runtime.py").write_text('from pathlib import Path\nPath(__file__).with_suffix(".called").touch()')
+        shim = package / "offline"
+        shim.mkdir()
+        (shim / "pip.py").write_text('from pathlib import Path\nPath(__file__).with_suffix(".called").touch()')
+        env = dict(os.environ, PYTHONPATH=str(shim), PIP_NO_INDEX="1", PYTHONDONTWRITEBYTECODE="1")
+        env["PATH"] = str(Path(sys.executable).parent) + os.pathsep + env["PATH"]
+        installed = self.game / "Mods/RIMAPI"
+        installed.rename(package / "staged")
+        args = ["powershell.exe", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File",
+                str(package / "Install.ps1"), "-RimWorldPath", str(self.game)]
+
+        def run(*switches):
+            return subprocess.run([*args, *switches], cwd=package, env=env, stdin=subprocess.DEVNULL,
+                                  capture_output=True, timeout=35)
+
+        declined = run()
+        self.assertNotEqual(declined.returncode, 0)
+        self.assertIn(b"-InstallMods", declined.stderr)
+        self.assertIn(b"Mods/RIMAPI", declined.stdout)
+        self.assertFalse((package / ".venv").exists())
+        self.assertFalse(installed.exists())
+        self.assertFalse((package / "mod-backups").exists())
+        (package / "drift").touch()
+        blocked = run("-InstallMods")
+        self.assertNotEqual(blocked.returncode, 0)
+        self.assertIn(b"Plan changed after approval", blocked.stderr)
+        self.assertFalse((package / ".venv").exists())
+        self.assertFalse(installed.exists())
+        (package / "drift").unlink()
+        subprocess.run([sys.executable, "-B", "-m", "venv", "--without-pip", str(package / ".venv")], check=True)
+        accepted = run("-InstallMods")
+        self.assertEqual(accepted.returncode, 0, accepted.stderr)
+        self.assertIn(b"test-backup", accepted.stdout)
+        self.assertIn(b"{not json}", accepted.stdout)
+        self.assertTrue(installed.is_dir())
+        self.assertTrue((shim / "pip.called").exists())
+        config = json.loads((package / "rimworld-autopilot.json").read_text(encoding="utf-8"))
+        self.assertEqual(config["api_url"], installation.PUBLIC_API)
+        repeat = run()
+        self.assertEqual(repeat.returncode, 0, repeat.stderr)
+        self.assertIn(b"Skipping mod acquisition", repeat.stdout)
+        self.assertNotIn(b"{not json}", repeat.stdout)
 
     def test_success_only_ack_is_not_connected_and_real_envelope_is(self):
         center = SimpleNamespace(config_data={"api_url": self.url, "rimworld_path": str(self.game)},

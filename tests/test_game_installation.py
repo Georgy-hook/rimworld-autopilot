@@ -205,11 +205,13 @@ class GameInstallationTests(unittest.TestCase):
                 observer_pid_path=root / "observer.pid", observer_status_path=root / "observer.json")
             with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(app, "DATA_DIR", user_data), \
                     mock.patch.object(app.sys, "frozen", True, create=True), \
+                    mock.patch.object(app, "windows_user_sid", return_value="fixture-user"), \
                     mock.patch.object(app, "read_director_health", return_value={"state": "stopped"}), \
                     mock.patch.object(app.os, "startfile", create=True) as launch:
                 app.ControlCenter.open_setup(center)
             launch.assert_called_once_with(app.sys.executable, "runas",
-                subprocess.list2cmdline(["--public-setup", "--installed-dir", str(root), "--user-data-dir", str(user_data), "--rimworld-dir", game]), str(root))
+                subprocess.list2cmdline(["--public-setup", "--installed-dir", str(root), "--user-data-dir", str(user_data),
+                                         "--rimworld-dir", game, "--original-user-sid", "fixture-user"]), str(root))
             center.config_data["rimworld_path"] = str(root / "removed game")
             (root / "autopilot_setup.py").touch()
             with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(app, "DATA_DIR", user_data), \
