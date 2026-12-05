@@ -105,5 +105,5 @@ Name: "{group}\Uninstall {#AppName}"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\RimWorld-Autopilot-Setup.exe"; Parameters: "--installed-dir ""{app}"""; Description: "{cm:ConfigureNow}"; Flags: postinstall skipifsilent runascurrentuser waituntilterminated
+Filename: "{app}\RimWorld-Autopilot.exe"; Parameters: "--configure-install"; WorkingDir: "{app}"; Description: "{cm:ConfigureNow}"; Flags: postinstall skipifsilent runasoriginaluser waituntilterminated
 Filename: "{app}\{#AppExeName}"; Description: "{cm:LaunchNow}"; WorkingDir: "{app}"; Flags: postinstall skipifsilent unchecked nowait runasoriginaluser

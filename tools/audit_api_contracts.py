@@ -13,11 +13,15 @@ from pathlib import Path
 
 
 ROOT = Path(__file__).resolve().parents[1]
+MOD_TREES = {"1.6": "RIMAPI", "1.7": "RIMAPI-1.7"}
 
 
-def inventory(root=ROOT):
+def inventory(root=ROOT, game_version="1.6"):
     routes = {}
-    for path in (root / "vendor/RIMAPI/Source/RIMAPI").rglob("*.cs"):
+    source = root / "vendor" / MOD_TREES[game_version] / "Source" / "RIMAPI"
+    if not source.is_dir():
+        raise FileNotFoundError(f"RIMAPI source missing for RimWorld {game_version}: {source}")
+    for path in source.rglob("*.cs"):
         text = path.read_text(encoding="utf-8-sig")
         for match in re.finditer(r'\[(Get|Post|Put|Delete|Patch)\("([^"\s]+)"', text):
             routes.setdefault((match[1].upper(), match[2]), []).append(str(path.relative_to(root)))
@@ -53,8 +57,10 @@ def inventory(root=ROOT):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--game-version", choices=MOD_TREES, default="1.6")
     args = parser.parse_args()
-    data = inventory()
+    data = inventory(game_version=args.game_version)
+    data["game_version"] = args.game_version
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps({"registered_routes": data["registered_routes"], "literal_calls": len(data["literal_calls"]),

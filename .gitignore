@@ -46,3 +46,8 @@ vendor/RIMAPI/1.6/Assemblies/Newtonsoft.Json.dll
 .idea/
 Thumbs.db
 .DS_Store
+
+# Local outputs from building the separate 1.7 project
+vendor/RIMAPI-1.7/Source/**/obj/
+vendor/RIMAPI-1.7/Source/**/bin/
+vendor/RIMAPI-1.7/1.7/Assemblies/*.pdb

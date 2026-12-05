@@ -1,0 +1,2 @@
+# Preserve exact distributed bytes for the independently verified mod.
+/vendor/RIMAPI-1.7/** -text

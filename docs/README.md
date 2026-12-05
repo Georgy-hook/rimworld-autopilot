@@ -1,6 +1,6 @@
-# Documentation index — 0.0.8 and unreleased 0.0.9
+# Documentation index — RimWorld Autopilot 0.0.9
 
-Version `0.0.8` follows the 6 October `v0.0.7` release with later corrections.
+Start with the [RimWorld 1.7.5028 install and upgrade guide](../SETUP-RIMWORLD17.md) or see the [release notes](../RELEASE_NOTES.md) for the separate 1.6 path and earlier versions.
 A dated test result describes its tested
 revision and scenario; it does not establish the current build's runtime result.
 

@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
 import shutil
 from pathlib import Path
+import rimworld_port17
 from rimworld_installation import MOD_DEPENDENCIES, copy_mod_dependencies
 
 
@@ -14,6 +16,9 @@ RUNTIME_FILES = (
     "RimWorld-Autopilot.exe",
     "RimWorld-Autopilot-Setup.exe",
     "rimworld_installation.py",
+    "rimworld_port17.py",
+    "Prepare-RimWorld17.py",
+    "SETUP-RIMWORLD17.md",
     "colony_architect.py",
     "colony_actions.py",
     "colony_capabilities.py",
@@ -70,6 +75,18 @@ MOD_FILES = (
 MOD_FOLDERS = ("About", "Languages", "Libraries")
 
 
+def modern_payload_files(source: Path) -> list[Path]:
+    """Select runtime-only content; do not ship source/build trees in the application payload."""
+    paths = [Path("LICENSE")]
+    for folder in ("1.7", "About", "Languages", "ThirdParty"):
+        paths.extend(p.relative_to(source) for p in (source / folder).rglob("*") if p.is_file())
+    files = sorted(paths, key=Path.as_posix)
+    records = "".join(f"{path.as_posix()}\0{rimworld_port17._sha(source / path)}\n" for path in files)
+    if (len(files), hashlib.sha256(records.encode()).hexdigest()) != rimworld_port17.PACKAGES["RIMAPI"]:
+        raise ValueError("Invalid RIMAPI 1.12.0.1 runtime in vendor/RIMAPI-1.7; no files installed.")
+    return files
+
+
 def copy_install_payload(source: Path, destination: Path) -> None:
     """Install the GUI, Python director, dependencies list, and playable mod.
 
@@ -95,7 +112,14 @@ def copy_install_payload(source: Path, destination: Path) -> None:
         if not (mod / name).is_dir():
             raise FileNotFoundError(mod / name)
 
+    modern = source / "vendor/RIMAPI-1.7"
+    modern_files = modern_payload_files(modern)
+
     destination.mkdir(parents=True, exist_ok=True)
+    for name in modern_files:
+        target = destination / "vendor/RIMAPI-1.7" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        shutil.copy2(modern / name, target)
     for name in RUNTIME_FILES:
         candidate = source / name
         if name.endswith(".exe") and not candidate.is_file():

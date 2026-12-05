@@ -20,7 +20,6 @@ $dataDir = Join-Path $env:LOCALAPPDATA 'RimWorld Autopilot'
 $env:RIMWORLD_AUTOPILOT_PREFERENCES = Join-Path $dataDir 'autopilot-preferences.json'
 $env:PYTHONIOENCODING = 'utf-8'
 $logDir = Join-Path $dataDir 'logs'
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = Join-Path $logDir 'decisions.jsonl'
 $state = Join-Path $logDir 'colony-state.json'
 $pidFile = Join-Path $logDir 'director.pid'
@@ -33,9 +32,20 @@ if (-not (Test-Path -LiteralPath $python)) {
     throw "Laya virtual environment not found: $python"
 }
 
+function Assert-SupportedRimWorld([switch]$Running) {
+    $pathArguments = @('-B', (Join-Path $PSScriptRoot 'rimworld_installation.py'), '--launch-check', '--api-url', $apiUrl)
+    if ($config -and $config.rimworld_path) { $pathArguments += @('--validate', [string]$config.rimworld_path) }
+    if ($Running) { $pathArguments += '--running' }
+    & $python @pathArguments | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'Autopilot was not started. Check the RimWorld installation reported above.' }
+}
+
 if (-not $StartNow) {
+    Assert-SupportedRimWorld
     Write-Host 'Load or create a RimWorld colony first.' -ForegroundColor Cyan
     Read-Host 'When the colony map is visible, press Enter to start Laya'
     Start-Sleep -Seconds 5
 }
+Assert-SupportedRimWorld -Running
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 & $python -u $director --device $device --interval $interval --api-url $apiUrl --log $log --state $state --pid-file $pidFile --runtime-status $runtimeStatus

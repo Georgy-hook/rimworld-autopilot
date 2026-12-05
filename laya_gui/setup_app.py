@@ -13,9 +13,12 @@ from tkinter import filedialog, messagebox, ttk
 
 from install_payload import copy_install_payload
 from app_version import APP_VERSION
-from rimworld_installation import discover_game_paths, install_mod, prepare_mod_directory, validate_application_path, validate_game_path
-from .services import BASE_DIR, RESOURCE_DIR, load_config, save_config
-from .theme import COLORS, FONTS, FancyButton, ShadowCard, configure_styles, render_photo
+from rimworld_installation import (
+    SETUP_GUIDE, UnsupportedGameError, discover_game_paths, install_mod, prepare_mod_directory,
+    setup_config, setup_target, validate_application_path, validate_setup_locations,
+)
+from .services import BASE_DIR, RESOURCE_DIR, load_config
+from .theme import COLORS, FONTS, FancyButton, ScrollablePage, ShadowCard, configure_styles, render_photo
 
 
 PRODUCT_NAME = "RimWorld Autopilot"
@@ -23,7 +26,12 @@ DEFAULT_INSTALL_DIR = Path(os.environ.get("ProgramFiles", r"C:\Program Files")) 
 
 
 def _default_rimworld(saved_path: str = "") -> Path | None:
-    candidates = discover_game_paths(saved_path)
+    try:
+        candidates = discover_game_paths(saved_path, validator=lambda candidate: setup_target(candidate).game)
+    except UnsupportedGameError as exc:
+        # Display the recognized installation, not an empty "not found" field.
+        # _begin, _install and install_mod all validate the current contents.
+        return exc.path
     return candidates[0] if candidates else None
 
 
@@ -32,6 +40,12 @@ def _source_root() -> Path:
         if (candidate / "requirements.txt").exists() and (candidate / "vendor" / "RIMAPI").exists():
             return candidate
     return BASE_DIR
+
+
+def _config_dir(application: Path) -> Path:
+    if getattr(sys, "frozen", False):
+        return Path(os.environ["LOCALAPPDATA"]) / PRODUCT_NAME
+    return application
 
 
 def _argument_path(name: str, fallback: Path | None) -> Path | None:
@@ -44,16 +58,20 @@ def _argument_path(name: str, fallback: Path | None) -> Path | None:
 
 SETUP_TEXT = {
     "ru": {
-        "title": "Установка RimWorld Autopilot", "subtitle": "Красивый и понятный запуск локальной Laya — без командной строки.",
+        "title": "Установка RimWorld Autopilot", "subtitle": "Настройте локальную Laya. Для RimWorld 1.7 сначала подготовьте два мода по инструкции.",
         "install_dir": "Куда установить приложение", "game": "Где установлен RimWorld", "browse": "Выбрать…",
-        "game_help": "Любая папка игры, в том числе на другом диске. Нужны RimWorldWin64.exe и Data\\Core. В Steam: RimWorld → Управление → Просмотреть локальные файлы.",
+        "game_help": "Windows: обычная 1.6 или подготовленная 1.7.5028 rev893. Для 1.7 сначала откройте инструкцию ниже.",
+        "unsupported": "RimWorld {version}: {layout}. Для 1.7 следуйте инструкции; в эту игру установщик ничего не записывает.",
+        "prepared": "Проверены RimWorld 1.7.5028, RIMAPI 1.12.0.1, Harmony 3.0.4.0 и профиль. Будет настроено только приложение.",
+        "guide": "Инструкция: подготовить RimWorld 1.7", "same_user": "Запустите настройку под тем же пользователем Windows, от которого будете играть.",
+        "done17": "Панель настроена. Моды 1.7 и обычный профиль проверены, но не изменены. Игра и автопилот не запущены.",
         "device": "Как запускать модель", "auto": "Автоматически", "cuda": "Видеокарта NVIDIA", "cpu": "Процессор",
         "device_help": "Авто проверяет CUDA и при несовместимости использует процессор. AMD и ПК без видеокарты работают на CPU. На процессоре решения могут занимать больше времени.",
         "shortcut": "Добавить ярлык на рабочий стол", "install": "Установить Autopilot", "working": "Установка…",
-        "ready": "Всё готово. Настройки можно изменить позже.",
+        "ready": "Выберите папки приложения и совместимой игры.",
         "python_missing": "Python 3.10–3.12 не найден. Открыть страницу загрузки Python?",
         "done": "RimWorld Autopilot установлен. Включите Harmony и RIMAPI — RimWorld Autopilot в списке модов, перезапустите игру и откройте приложение с рабочего стола.",
-        "invalid": "Выберите папку игры с RimWorldWin64.exe и Data\\Core, а не папку сохранений или Mods.", "invalid_install": "Выберите отдельную папку приложения вне RimWorld и исходного пакета.",
+        "invalid": "Выберите папку самой игры, а не Mods или сохранения.", "invalid_install": "Выберите отдельную папку приложения вне RimWorld и исходного пакета.",
         "error": "Не удалось завершить установку", "step_copy": "Размещаю приложение и иллюстрации…",
         "step_python": "Создаю отдельное окружение Python…", "step_packages": "Устанавливаю необходимые пакеты…",
         "step_model": "Загружаю Laya для первого запуска… Это может занять несколько минут.",
@@ -64,16 +82,20 @@ SETUP_TEXT = {
         "art_caption": "Локальный ИИ-пилот\nдля живой колонии",
     },
     "en": {
-        "title": "Install RimWorld Autopilot", "subtitle": "A friendly local Laya setup with no command line required.",
+        "title": "Install RimWorld Autopilot", "subtitle": "Configure local Laya. For RimWorld 1.7, prepare the two mods using the guide first.",
         "install_dir": "Application folder", "game": "RimWorld folder", "browse": "Browse…",
-        "game_help": "Any game folder, including another drive. It must contain RimWorldWin64.exe and Data\\Core. In Steam: RimWorld → Manage → Browse local files.",
+        "game_help": "Windows: ordinary 1.6 or prepared 1.7.5028 rev893. For 1.7, open the guide below first.",
+        "unsupported": "RimWorld {version}: {layout}. Follow the 1.7 guide; setup will not write to this game.",
+        "prepared": "Verified RimWorld 1.7.5028, RIMAPI 1.12.0.1, Harmony 3.0.4.0 and the profile. Only the application will be configured.",
+        "guide": "How to prepare RimWorld 1.7", "same_user": "Run setup as the same Windows user who will play the game.",
+        "done17": "Control center configured. The 1.7 mods and ordinary profile were verified, not changed. No game or worker was started.",
         "device": "Run the model using", "auto": "Automatic", "cuda": "NVIDIA GPU", "cpu": "CPU",
         "device_help": "Automatic checks CUDA and uses the CPU if it is incompatible. AMD and PCs without a GPU use CPU mode. Decisions may take longer on a CPU.",
         "shortcut": "Add a desktop shortcut", "install": "Install Autopilot", "working": "Installing…",
-        "ready": "Everything is ready. You can change these settings later.",
+        "ready": "Choose the application folder and a compatible game folder.",
         "python_missing": "Python 3.10–3.12 was not found. Open the Python download page?",
         "done": "RimWorld Autopilot is installed. Enable Harmony and RIMAPI — RimWorld Autopilot in RimWorld's mod list, restart the game, then open the desktop shortcut.",
-        "invalid": "Choose the game folder containing RimWorldWin64.exe and Data\\Core, not saves or Mods.", "invalid_install": "Choose a separate application folder outside RimWorld and the source package.",
+        "invalid": "Choose the game directory itself, not saves or Mods.", "invalid_install": "Choose a separate application folder outside RimWorld and the source package.",
         "error": "Setup could not finish", "step_copy": "Installing the application and artwork…",
         "step_python": "Creating an isolated Python environment…", "step_packages": "Installing the required packages…",
         "step_model": "Downloading Laya for first launch… This may take several minutes.",
@@ -98,15 +120,15 @@ class SetupWindow(tk.Tk):
         self.resizable(False, False)
         self.configure(bg=COLORS["window"])
         configure_styles(self)
-        application_dir = _argument_path("--installed-dir", DEFAULT_INSTALL_DIR)
-        self.user_data_dir = _argument_path("--user-data-dir", Path(os.environ.get("LOCALAPPDATA", str(application_dir))) / PRODUCT_NAME)
-        saved_config = load_config(application_dir, config_path=self.user_data_dir / "rimworld-autopilot.json")
+        application_dir = _argument_path("--installed-dir", BASE_DIR if not getattr(sys, "frozen", False) else DEFAULT_INSTALL_DIR)
+        self.user_data_dir = _argument_path("--user-data-dir", None)
+        user_config = (self.user_data_dir or _config_dir(application_dir)) / "rimworld-autopilot.json"
+        saved_config = load_config(application_dir, config_path=user_config)
         saved_path = saved_config.get("rimworld_path") or ""
         game = _argument_path("--rimworld-dir", _default_rimworld(str(saved_path)))
         self.install_var = tk.StringVar(value=str(application_dir))
         self.rimworld_var = tk.StringVar(value=str(game) if game else "")
         self.shortcut_var = tk.BooleanVar(value=True)
-        user_config = self.user_data_dir / "rimworld-autopilot.json"
         has_config = any(path.is_file() for path in (user_config, application_dir / "rimworld-autopilot.json", application_dir / "laya-control.json"))
         saved_device = str(saved_config.get("device") or "auto") if has_config else "auto"
         self.device_code = saved_device if saved_device in {"auto", "cuda", "cpu"} else "auto"
@@ -149,12 +171,20 @@ class SetupWindow(tk.Tk):
         tk.Label(right, text=self.t("title"), bg=COLORS["window"], fg=COLORS["text"], font=FONTS["display"]).pack(anchor="w", pady=(14, 0))
         tk.Label(right, text=self.t("subtitle"), bg=COLORS["window"], fg=COLORS["muted"], font=FONTS["body"]).pack(anchor="w", pady=(4, 14))
 
-        card = ShadowCard(right, padx=22, pady=20, radius=22)
+        # Keep the primary action reachable on compact/high-DPI Windows desktops.
+        self.install_button = FancyButton(right, text=self.t("install"), width=220, height=46, variant="accent", command=self._begin)
+        self.install_button.pack(side="bottom", anchor="e", pady=(7, 0))
+        form = ScrollablePage(right)
+        form.pack(fill="both", expand=True)
+        card = ShadowCard(form.body, padx=22, pady=20, radius=22)
         card.pack(fill="both", expand=True)
         self._folder_field(card.body, "install_dir", self.install_var, self._browse_install)
         self._folder_field(card.body, "game", self.rimworld_var, self._browse_game)
-        tk.Label(card.body, text=self.t("game_help"), bg=COLORS["panel"], fg=COLORS["muted"],
-                 font=FONTS["small"], justify="left", wraplength=490).pack(anchor="w", pady=(0, 10))
+        self.game_help = tk.Label(card.body, bg=COLORS["panel"], fg=COLORS["muted"],
+                                  font=FONTS["small"], justify="left", wraplength=490)
+        self.game_help.pack(anchor="w", pady=(0, 10))
+        self._refresh_game_help()
+        ttk.Button(card.body, text=self.t("guide"), command=self._open_guide).pack(anchor="w", pady=(0, 4))
         tk.Label(card.body, text=self.t("device"), bg=COLORS["panel"], fg=COLORS["text"], font=FONTS["heading"]).pack(anchor="w")
         device_labels = {"auto": self.t("auto"), "cuda": self.t("cuda"), "cpu": self.t("cpu")}
         self.device_var.set(device_labels.get(self.device_code, self.t("auto")))
@@ -169,8 +199,6 @@ class SetupWindow(tk.Tk):
         self.progress.pack(fill="x", pady=(4, 7))
         self.status = tk.Label(card.body, text=self.t("ready"), bg=COLORS["panel"], fg=COLORS["muted"], font=FONTS["small"], anchor="w")
         self.status.pack(fill="x")
-        self.install_button = FancyButton(card.body, text=self.t("install"), width=220, height=46, variant="accent", command=self._begin)
-        self.install_button.pack(side="bottom", anchor="e", pady=(14, 0))
 
     def _load_image(self, key: str, filename: str, size: tuple[int, int]) -> tk.PhotoImage | None:
         if key in self.ui_images:
@@ -186,7 +214,10 @@ class SetupWindow(tk.Tk):
         tk.Label(parent, text=self.t(label), bg=COLORS["panel"], fg=COLORS["text"], font=FONTS["heading"]).pack(anchor="w")
         row = tk.Frame(parent, bg=COLORS["panel"])
         row.pack(fill="x", pady=(8, 14))
-        tk.Entry(row, textvariable=variable, bg=COLORS["panel_alt"], fg=COLORS["text"], insertbackground=COLORS["cyan"], relief="flat", font=FONTS["body"]).pack(side="left", fill="x", expand=True, ipady=8)
+        entry = tk.Entry(row, textvariable=variable, bg=COLORS["panel_alt"], fg=COLORS["text"], insertbackground=COLORS["cyan"], relief="flat", font=FONTS["body"])
+        entry.pack(side="left", fill="x", expand=True, ipady=8)
+        if label == "game":
+            entry.bind("<FocusOut>", lambda _event: self._refresh_game_help())
         FancyButton(row, text=self.t("browse"), width=104, height=36, variant="soft", command=command).pack(side="right", padx=(8, 0))
 
     def _set_language(self, language: str) -> None:
@@ -204,10 +235,37 @@ class SetupWindow(tk.Tk):
         selected = filedialog.askdirectory(initialdir=str(current if current.is_dir() else Path.home()))
         if selected:
             self.rimworld_var.set(selected)
+            self._refresh_game_help()
+
+    def _refresh_game_help(self) -> None:
+        text = self.t("game_help")
+        try:
+            selected = setup_target(self.rimworld_var.get()) if self.rimworld_var.get().strip() else None
+            if selected and selected.mode == "1.7":
+                text = self.t("prepared")
+        except UnsupportedGameError as exc:
+            text = self.t("unsupported").format(version=exc.version, layout=exc.layout)
+        except (ValueError, OSError, RuntimeError):
+            pass
+        self.game_help.configure(text=text)
+
+    def _open_guide(self) -> None:
+        guide = BASE_DIR / SETUP_GUIDE
+        try:
+            if not guide.is_file():
+                raise FileNotFoundError(guide)
+            subprocess.Popen([str(Path(os.environ["SystemRoot"]) / "System32/notepad.exe"), str(guide)])
+        except OSError as exc:
+            messagebox.showerror(self.t("title"), str(exc))
 
     def _begin(self) -> None:
         try:
-            rimworld = validate_game_path(self.rimworld_var.get())
+            if not self.rimworld_var.get().strip():
+                raise ValueError("Choose a game folder.")
+            rimworld = setup_target(self.rimworld_var.get()).game
+        except UnsupportedGameError as exc:
+            messagebox.showerror(self.t("title"), self.t("unsupported").format(version=exc.version, layout=exc.layout))
+            return
         except (ValueError, OSError, RuntimeError):
             messagebox.showerror(self.t("title"), self.t("invalid"))
             return
@@ -281,11 +339,19 @@ class SetupWindow(tk.Tk):
 
     def _install(self, python: Path, rimworld: Path, install_dir: Path, device: str, shortcut: bool, user_data_dir: Path | None = None) -> None:
         try:
-            rimworld = validate_game_path(rimworld)
-            installed_payload = (install_dir / "requirements.txt").exists() and (install_dir / "vendor" / "RIMAPI").exists()
-            source_root = install_dir if installed_payload else _source_root().resolve()
+            selected = setup_target(rimworld)
+            rimworld = selected.game
+            source_root = _source_root().resolve()
             install_dir = validate_application_path(install_dir, source_root, rimworld)
-            prepare_mod_directory(rimworld)
+            user_data = user_data_dir or _config_dir(install_dir)
+            validate_setup_locations(selected, install_dir, user_data)
+            if selected.mode == "1.7" and install_dir != source_root:
+                raise ValueError("For RimWorld 1.7 configure the current application folder, not a new copy.")
+            if selected.mode == "1.7" and getattr(sys, "frozen", False) and (
+                    user_data_dir is None or user_data.resolve() != _config_dir(install_dir).resolve()):
+                raise ValueError(self.t("same_user"))
+            if selected.mode == "1.6":
+                prepare_mod_directory(rimworld)
             self._emit("status", self.t("step_copy"))
             if source_root != install_dir:
                 self._copy_payload(source_root, install_dir)
@@ -307,23 +373,17 @@ class SetupWindow(tk.Tk):
                 self._run([str(venv_python), str(install_dir / "rimworld_laya.py"), "download-model"], install_dir)
             except subprocess.CalledProcessError as exc:
                 raise RuntimeError(self.t("model_failed")) from exc
-            self._emit("status", self.t("step_mod"))
-            source = (install_dir / "vendor" / "RIMAPI").resolve()
-            install_mod(source, rimworld, install_dir / "mod-backups")
+            if setup_target(rimworld) != selected:
+                raise ValueError("The selected game changed during setup. Run setup again.")
+            if selected.mode == "1.6":
+                self._emit("status", self.t("step_mod"))
+                source = (install_dir / "vendor" / "RIMAPI").resolve()
+                install_mod(source, rimworld, install_dir / "mod-backups")
             self._emit("status", self.t("step_config"))
-            user_data = user_data_dir or Path(os.environ.get("LOCALAPPDATA", str(install_dir))) / PRODUCT_NAME
-            config = load_config(install_dir, config_path=user_data / "rimworld-autopilot.json")
-            config.update({
-                "python_exe": str(venv_python), "director_script": str(install_dir / "colony_director.py"),
-                "device": device,
-                "rimworld_path": str(rimworld),
-            })
-            save_config(config, install_dir / "rimworld-autopilot.json")
-            user_data.mkdir(parents=True, exist_ok=True)
-            save_config(config, user_data / "rimworld-autopilot.json")
+            setup_config(install_dir, user_data / "rimworld-autopilot.json", selected, device)
             if shortcut:
                 self._create_shortcut(install_dir, venv_python)
-            self._emit("done", self.t("done"))
+            self._emit("done", self.t("done17" if selected.mode == "1.7" else "done"))
         except Exception as exc:
             self._emit("error", f"{self.t('error')}: {exc}")
 

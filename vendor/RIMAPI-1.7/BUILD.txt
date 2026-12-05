@@ -1,0 +1,8 @@
+RIMAPI - RimWorld Autopilot 1.12.0.1, normal 1.7 build only. GPL-3.0.
+Upstream: https://github.com/IlyaChichkov/RIMAPI ; fork ancestor dfa4b2909e132081898845d0c4936fcefa86c91c, v1.12.0 159b6f5aac2074cd5bcdcdd6424ba325f6266ad8.
+Autopilot fork: https://github.com/Georgy-hook/rimworld-autopilot plus the working development changes in this source.
+This is a separate, unofficial port. No game files, Harmony runtime, credentials, saves or model weights are distributed.
+Build with the .NET 10 SDK (verified 10.0.404) from this directory, using the NuGet dependencies pinned in the csproj:
+dotnet build Source/RIMAPI/RimApi.csproj -c Release-1.7 -p:CombatLab=false -p:Deterministic=true -p:DebugSymbols=false -p:DebugType=None -p:SourceRevisionId=a4a561fe595fb8c3
+The output is 1.7/Assemblies. The seven dependency DLLs belong beside RIMAPI.dll. Harmony is a separate prerequisite.
+Assembly identity on the tested machine is recorded separately; identical output is not guaranteed with other toolchains.

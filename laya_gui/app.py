@@ -17,7 +17,7 @@ from typing import Any
 
 import colony_strategy as strategy
 import laya_preferences
-from rimworld_installation import validate_game_path
+from rimworld_installation import require_launch_path
 
 from .i18n import PRIORITY_TEXT, QUESTION_TEXT, doctrine_view, humanize, risk_text, tr
 from .services import (
@@ -30,6 +30,11 @@ from .theme import (
     COLORS, FONTS, FancyButton, ModernScrollbar, ScrollablePage, ShadowCard,
     configure_styles, render_photo, rounded_rectangle, status_color,
 )
+
+
+def _check_live_selection(config: dict) -> Path:
+    return require_launch_path(config.get("rimworld_path") or "", api_url=config.get("api_url") or "http://localhost:8765",
+                               running=True)
 
 
 class ControlCenter(tk.Tk):
@@ -478,6 +483,7 @@ class ControlCenter(tk.Tk):
         laya_preferences.save_preferences(self.preferences, PREFERENCES_PATH)
         if not self.overlay_enabled_var.get():
             try:
+                _check_live_selection(self.config_data)
                 request_json(
                     f"{str(self.config_data['api_url']).rstrip('/')}/api/v1/ui/announce",
                     method="POST",
@@ -505,17 +511,18 @@ class ControlCenter(tk.Tk):
     def start_laya(self) -> None:
         health = read_director_health(self.pid_path, self.runtime_status_path)
         existing = health.get("pid")
-        if existing and health.get("state") in {"running", "starting", "waiting"}:
-            messagebox.showinfo(APP_NAME, tr(self.language, "laya_online"))
-            return
         try:
+            _check_live_selection(self.config_data)
+            if existing and health.get("state") in {"running", "starting", "waiting"}:
+                messagebox.showinfo(APP_NAME, tr(self.language, "laya_online"))
+                return
             # A live PID with a stale/error heartbeat is not a healthy
             # autopilot. Replace it instead of leaving the Start button inert.
             if existing:
                 stop_director(self.pid_path, self.runtime_status_path)
             pid = start_director(self.config_data, self.log_path, self.state_path, self.pid_path, self.runtime_status_path)
             self.footer.configure(text=f"{tr(self.language, 'laya_online')} · PID {pid}", fg=COLORS["green"])
-        except (OSError, FileNotFoundError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             messagebox.showerror(APP_NAME, f"{tr(self.language, 'error')}: {exc}")
 
     def save_model_device(self, device: str) -> None:
@@ -542,16 +549,18 @@ class ControlCenter(tk.Tk):
         if health.get("state") in {"running", "starting", "waiting"}:
             return
         try:
+            _check_live_selection(self.config_data)
             if health.get("pid"):
                 stop_director(self.observer_pid_path, self.observer_status_path)
             launch_observer(self.config_data, pid_path=self.observer_pid_path,
                             status_path=self.observer_status_path, log_path=self.observer_log_path)
-        except (OSError, RuntimeError, FileNotFoundError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             self.footer.configure(text=f"{tr(self.language, 'observer_error')}: {exc}", fg=COLORS["red"])
 
     def start_stream_observer(self) -> None:
         health = read_director_health(self.observer_pid_path, self.observer_status_path)
         try:
+            _check_live_selection(self.config_data)
             if health.get("pid") and health.get("state") not in {"running", "starting", "waiting"}:
                 stop_director(self.observer_pid_path, self.observer_status_path)
             if health.get("state") not in {"running", "starting", "waiting"}:
@@ -560,7 +569,7 @@ class ControlCenter(tk.Tk):
             self.preferences["observer"] = {"enabled": True}
             laya_preferences.save_preferences(self.preferences, PREFERENCES_PATH)
             self.refresh_views()
-        except (OSError, RuntimeError, FileNotFoundError) as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             messagebox.showerror(APP_NAME, f"{tr(self.language, 'observer_error')}: {exc}")
 
     def stop_stream_observer(self) -> None:
@@ -575,6 +584,7 @@ class ControlCenter(tk.Tk):
     def set_speed(self, speed: int) -> None:
         url = f"{str(self.config_data['api_url']).rstrip('/')}/api/v1/game/speed?speed={speed}"
         try:
+            _check_live_selection(self.config_data)
             result = request_json(url, method="POST")
             if not result.get("success", False):
                 raise RuntimeError("; ".join(result.get("errors") or [tr(self.language, "error")]))
@@ -622,26 +632,25 @@ class ControlCenter(tk.Tk):
         arguments = ["--installed-dir", str(BASE_DIR), "--user-data-dir", str(DATA_DIR)]
         game = self.config_data.get("rimworld_path")
         if game:
-            try:
-                arguments += ["--rimworld-dir", str(validate_game_path(str(game)))]
-            except (ValueError, OSError, RuntimeError):
-                pass  # Let setup rediscover a moved game from its current metadata.
-        executable = BASE_DIR / "RimWorld-Autopilot-Setup.exe"
+            arguments += ["--rimworld-dir", str(game)]
         try:
-            if executable.is_file():
-                # The assistant writes Program Files / game Mods. Popen cannot
-                # launch its administrator manifest from a non-elevated GUI.
-                os.startfile(str(executable), "runas", subprocess.list2cmdline(arguments), str(BASE_DIR))
-            elif not getattr(sys, "frozen", False) and (BASE_DIR / "autopilot_setup.py").is_file():
+            # Use setup from this release even if an old helper remains nearby.
+            if getattr(sys, "frozen", False):
+                os.startfile(sys.executable, "runas", subprocess.list2cmdline(["--public-setup", *arguments]), str(BASE_DIR))
+            elif (BASE_DIR / "autopilot_setup.py").is_file():
                 subprocess.Popen([sys.executable, str(BASE_DIR / "autopilot_setup.py"), *arguments], cwd=BASE_DIR,
                                  creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
             else:
                 raise FileNotFoundError(tr(self.language, "setup_missing"))
-        except OSError as exc:
+        except (OSError, ValueError, RuntimeError) as exc:
             messagebox.showerror(APP_NAME, f"{tr(self.language, 'error')}: {exc}")
 
     def _refresh_game_folder(self) -> None:
-        game = load_config().get("rimworld_path") or ""
+        fresh = load_config()
+        game = fresh.get("rimworld_path") or ""
+        for key in ("api_url", "python_exe", "director_script", "device"):
+            if key in fresh:
+                self.config_data[key] = fresh[key]
         self.config_data["rimworld_path"] = game
         self.game_folder_var.set(str(game) or tr(self.language, "game_folder_unset"))
 
@@ -766,19 +775,35 @@ class ControlCenter(tk.Tk):
     def _probe_game(self) -> None:
         map_key = None
         game_tick = None
+        detail = ""
         try:
-            result = request_json(f"{str(self.config_data['api_url']).rstrip('/')}/api/v1/game/state")
-            online = bool(result.get("success"))
-            if online:
-                game_tick = int((result.get("data") or {}).get("game_tick") or 0)
-                maps = request_json(f"{str(self.config_data['api_url']).rstrip('/')}/api/v1/maps")
-                map_key = active_map_key(maps)
-        except (OSError, URLError, ValueError, json.JSONDecodeError):
+            _check_live_selection(self.config_data)
+        except (OSError, ValueError, RuntimeError) as exc:
+            detail = str(exc)
             online = False
+        else:
+            try:
+                result = request_json(f"{str(self.config_data['api_url']).rstrip('/')}/api/v1/game/state")
+                data = result.get("data") if isinstance(result, dict) and result.get("success") is True else None
+                tick = data.get("game_tick") if isinstance(data, dict) else None
+                maps_count = data.get("map_count") if isinstance(data, dict) else None
+                online = (type(tick) is int and tick >= 0 and type(maps_count) is int and maps_count >= 0
+                          and isinstance(data.get("program_state"), str) and type(data.get("is_paused")) is bool)
+                if online:
+                    game_tick = tick
+                    maps = request_json(f"{str(self.config_data['api_url']).rstrip('/')}/api/v1/maps")
+                    if not isinstance(maps, dict) or maps.get("success") is not True or not isinstance(maps.get("data"), list):
+                        raise ValueError("Incomplete map response")
+                    map_key = active_map_key(maps)
+            except (OSError, URLError, ValueError, TypeError):
+                online = False
+                game_tick = None
         self.game_online = online
         self.active_map_key = map_key
         self.active_game_tick = game_tick
         self.after(0, lambda: self.game_chip.configure(text=tr(self.language, "game_online" if online else "game_offline"), fg=status_color(online)))
+        if detail:
+            self.after(0, lambda: self.footer.configure(text=detail, fg=COLORS["red"]))
 
     def _refresh_history(self) -> None:
         try:
@@ -969,4 +994,19 @@ class ControlCenter(tk.Tk):
 
 
 def run() -> None:
-    ControlCenter().mainloop()
+    if "--configure-install" in sys.argv[1:] and getattr(sys, "frozen", False):
+        # Inno launches this branch as the original player. Compute their data
+        # path BEFORE requesting the usual setup elevation. No control window,
+        # status probe or observer is constructed during configuration.
+        arguments = ["--public-setup", "--installed-dir", str(BASE_DIR), "--user-data-dir", str(DATA_DIR)]
+        try:
+            os.startfile(sys.executable, "runas", subprocess.list2cmdline(arguments), str(BASE_DIR))
+        except OSError as exc:
+            messagebox.showerror(APP_NAME, str(exc))
+    elif "--public-setup" in sys.argv[1:] or "--configure-install" in sys.argv[1:]:
+        # Run our own release's setup code; a stale v0.0.8 helper must never
+        # receive a modern game. PyInstaller sees the static Python import.
+        from .setup_app import run as run_setup
+        run_setup()
+    else:
+        ControlCenter().mainloop()

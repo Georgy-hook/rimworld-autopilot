@@ -2,3 +2,10 @@ Upstream: https://github.com/IlyaChichkov/RIMAPI
 Base commit: dfa4b2909e132081898845d0c4936fcefa86c91c
 License: GPL-3.0
 Modified for RimWorld Autopilot 0.0.6. See git history for all changes.
+
+Separate RimWorld 1.7 integration in vendor/RIMAPI-1.7:
+Upstream tag: v1.12.0
+Upstream commit: 159b6f5aac2074cd5bcdcdd6424ba325f6266ad8
+Common fork ancestor: dfa4b2909e132081898845d0c4936fcefa86c91c
+Distributed fork version: 1.12.0.1 (GPL-3.0), for RimWorld Autopilot 0.0.9.
+Build and source attribution: vendor/RIMAPI-1.7/BUILD.txt

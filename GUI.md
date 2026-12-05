@@ -1,6 +1,6 @@
 # GUI architecture
 
-The 0.0.6 RimWorld Autopilot control center is intentionally separate from the colony controller. `autopilot_control.py` is the public launcher (`laya_control.py` remains compatible); the implementation lives in `laya_gui/`:
+The RimWorld Autopilot control center is intentionally separate from the colony controller. `autopilot_control.py` is the public launcher (`laya_control.py` remains compatible); the implementation lives in `laya_gui/`:
 
 - `app.py` composes the six user pages and animated navigation shell;
 - `theme.py` owns semantic dark-theme tokens, typography, shadows, focus-visible buttons, rounded scrollbars, scrollable pages and reusable cards;
@@ -49,7 +49,7 @@ All calls into the Laya decision model pass through one guard. Questions with ex
 
 ## Installer and uninstaller
 
-`installer/RimWorld-Autopilot.iss` produces the `RimWorld-Autopilot-0.0.6-Setup.exe` candidate. It uses Inno Setup's modern dynamic Windows 11 style, follows the system light/dark preference, displays project-local portrait artwork, requests administrator rights for the Program Files destination and registers the normal Windows uninstaller. It:
+`installer/RimWorld-Autopilot.iss` produces the full versioned Windows installer. For 1.7 the assistant verifies separately prepared mods and the normal profile; it must not install the 1.6 mod into that game. See [the 1.7 installation guide](SETUP-RIMWORLD17.md). The legacy installation flow below refers to 1.6. The installer uses Inno Setup's modern dynamic Windows 11 style, follows the system light/dark preference, displays project-local portrait artwork, requests administrator rights for the Program Files destination and registers the normal Windows uninstaller. It:
 
 1. chooses the Program Files destination and optional desktop shortcut;
 2. copies the application, bilingual UI and complete local artwork set;

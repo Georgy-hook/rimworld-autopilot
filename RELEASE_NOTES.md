@@ -1,4 +1,13 @@
-# 0.0.9 — unreleased
+# 0.0.9 — 5 December 2026
+
+### RimWorld 1.7 compatibility
+
+- Added a separate, unofficial **RIMAPI 1.12.0.1** for Windows **RimWorld 1.7.5028 rev893**. It combines upstream RIMAPI v1.12.0 with the Autopilot routes. Both the ordinary mod and its corresponding source are release downloads. Harmony for RimWorld **3.0.4.0** is a separate download from its maintainers.
+- For both fresh installs and upgrades from 0.0.8, [prepare the two mods and normal profile](SETUP-RIMWORLD17.md) before configuring the desktop app. The 1.7 setup path validates the files without overwriting them with the 1.6 mod. Launch checks reject an unverified build, unexpected active packages or an endpoint owned by a different process.
+- Verified on an ordinary three-colonist map: the live route catalogue matched all 316 expected entries; ending and logistics reads worked; ticks advanced between two confirmed pauses. A speed request now reports an error when the game did not apply it. A separate installed-game check connected the panel at the main menu. These checks did not run an autonomous campaign or prove the execution of every route.
+- The admitted 1.7 profile uses Harmony, Core, Royalty, Ideology, Biotech, Anomaly, then RIMAPI. Stock upstream RIMAPI, a second copy with the same package ID, other active mods or DLC combinations, and other 1.7 builds are not substitutes. Keep a backup and try a copy of your save first. The 1.6 code and installation path remain separate.
+
+### Previously developed on the public 0.0.9 branch
 
 - Preserve selected combat control through bounded native deferrals, exact job
   ownership and ordinary movement startup. A found path alone does not prove a

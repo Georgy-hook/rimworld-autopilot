@@ -1,5 +1,7 @@
 # RIMAPI — RimWorld Autopilot fork
 
+В Autopilot **0.0.9** для RimWorld **1.7.5028 rev893** поставляется отдельная неофициальная ветвь **RIMAPI 1.12.0.1**. Она объединяет upstream [v1.12.0](https://github.com/IlyaChichkov/RIMAPI/releases/tag/v1.12.0) и маршруты Autopilot. [Исходники и сборка](vendor/RIMAPI-1.7/BUILD.txt), [установка и обновление](SETUP-RIMWORLD17.md). Не ставьте обе версии RIMAPI одновременно: у них один package ID. Далее описана прежняя линия для 1.6.
+
 Версия 0.0.6 включает изменённую сборку RIMAPI 1.10.0 для RimWorld 1.6. Полный соответствующий исходный код находится в `vendor/RIMAPI/Source`; базовый upstream-коммит записан в `RIMAPI_UPSTREAM_COMMIT`.
 
 Новые контуры боя, событий и торговли:

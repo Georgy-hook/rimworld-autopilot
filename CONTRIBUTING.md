@@ -7,6 +7,7 @@ Before opening a pull request:
 ```powershell
 python -m unittest discover -s tests -v
 python tools/audit_api_contracts.py --output logs/api-contract-audit.json
+python tools/audit_api_contracts.py --game-version 1.7 --output logs/api-contract-audit-17.json
 dotnet build vendor/RIMAPI/Source/RIMAPI/RimApi.csproj -c Release-1.6
 ```
 
@@ -34,7 +35,6 @@ behavioral assertions and transport readback before treating its result as evide
 
 Offline tests and a C# build do not require launching RimWorld or model weights.
 Live tests must be separately authorized and recorded as gameplay, technical
-replay or direct intervention. Stable `v0.0.8` is published; the current
-`feature/0.0.9` candidate targets `developing`. Publication of 0.0.8, preparation of
-`feature/0.0.9` and one next colony were explicitly requested on 11 October.
+replay or direct intervention. For the ordinary 1.7 build, follow
+[the pinned SDK, sources and options](vendor/RIMAPI-1.7/BUILD.txt).
 An audit alone does not authorize a release or a new campaign.

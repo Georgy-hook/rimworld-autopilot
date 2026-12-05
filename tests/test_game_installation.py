@@ -16,6 +16,11 @@ class GameInstallationTests(unittest.TestCase):
         root.mkdir(parents=True)
         (root / installation.GAME_EXE).write_bytes(b"test executable")
         (root / "Data" / "Core").mkdir(parents=True)
+        (root / "Version.txt").write_text("1.6.4871 rev591\n", encoding="ascii")
+        (root / "UnityPlayer.dll").touch()
+        managed = root / installation.MANAGED_ASSEMBLY
+        managed.parent.mkdir(parents=True)
+        managed.touch()
         return root.resolve()
 
     def mod(self, root, text="new mod"):
@@ -143,6 +148,7 @@ class GameInstallationTests(unittest.TestCase):
             window = SimpleNamespace(t=lambda key: setup_app.SETUP_TEXT["en"][key],
                 _emit=lambda kind, value: events.append((kind, value)), _run=mock.Mock(), _create_shortcut=mock.Mock())
             with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(root / "Локальные данные")}), \
+                    mock.patch.object(setup_app, "_source_root", return_value=application), \
                     mock.patch.object(services, "CONFIG_PATH", root / "no config"):
                 setup_app.SetupWindow._install(window, Path("fake-python.exe"), game, application, "cpu", False)
             self.assertEqual(events[-1][0], "done", events)
@@ -152,7 +158,7 @@ class GameInstallationTests(unittest.TestCase):
             self.assertEqual(config["api_url"], "http://localhost:9000")
             self.assertEqual(config["interval"], 13)
             user_config = root / "Локальные данные" / "RimWorld Autopilot" / "rimworld-autopilot.json"
-            self.assertEqual(json.loads(user_config.read_text(encoding="utf-8")), config)
+            self.assertFalse(user_config.exists())  # Source is configured in its own application directory.
             self.assertTrue((game / "Mods/RIMAPI/1.6/Assemblies/RIMAPI.dll").is_file())
             commands = [call.args[0] for call in window._run.call_args_list]
             cpu_install = next(command for command in commands if "--index-url" in command)
@@ -169,6 +175,7 @@ class GameInstallationTests(unittest.TestCase):
             original_config = dict(config, logs_dir="original user's run")
             (original_data / "rimworld-autopilot.json").write_text(json.dumps(original_config), encoding="utf-8")
             with mock.patch.dict(os.environ, {"LOCALAPPDATA": str(root / "admin account")}), \
+                    mock.patch.object(setup_app, "_source_root", return_value=application), \
                     mock.patch.object(services, "CONFIG_PATH", root / "admin account/config.json"):
                 setup_app.SetupWindow._install(window, Path("fake-python.exe"), game, application, "cpu", False, original_data)
             self.assertEqual(events[-1][0], "done", events)
@@ -197,17 +204,21 @@ class GameInstallationTests(unittest.TestCase):
                 pid_path=root / "director.pid", runtime_status_path=root / "director.json",
                 observer_pid_path=root / "observer.pid", observer_status_path=root / "observer.json")
             with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(app, "DATA_DIR", user_data), \
+                    mock.patch.object(app.sys, "frozen", True, create=True), \
                     mock.patch.object(app, "read_director_health", return_value={"state": "stopped"}), \
                     mock.patch.object(app.os, "startfile", create=True) as launch:
                 app.ControlCenter.open_setup(center)
-            launch.assert_called_once_with(str(helper), "runas",
-                subprocess.list2cmdline(["--installed-dir", str(root), "--user-data-dir", str(user_data), "--rimworld-dir", game]), str(root))
+            launch.assert_called_once_with(app.sys.executable, "runas",
+                subprocess.list2cmdline(["--public-setup", "--installed-dir", str(root), "--user-data-dir", str(user_data), "--rimworld-dir", game]), str(root))
             center.config_data["rimworld_path"] = str(root / "removed game")
+            (root / "autopilot_setup.py").touch()
             with mock.patch.object(app, "BASE_DIR", root), mock.patch.object(app, "DATA_DIR", user_data), \
+                    mock.patch.object(app.subprocess, "Popen") as source_setup, \
                     mock.patch.object(app, "read_director_health", return_value={"state": "stopped"}), \
                     mock.patch.object(app.os, "startfile", create=True) as launch:
                 app.ControlCenter.open_setup(center)
-            self.assertNotIn("--rimworld-dir", launch.call_args.args[2])
+            launch.assert_not_called()
+            self.assertIn(str(root / "autopilot_setup.py"), source_setup.call_args.args[0])
             with mock.patch.object(app, "read_director_health", return_value={"state": "running", "pid": 33}), \
                     mock.patch.object(app.messagebox, "showinfo") as notice, mock.patch.object(app.os, "startfile", create=True) as launch:
                 app.ControlCenter.open_setup(center)

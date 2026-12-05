@@ -1,0 +1,226 @@
+using System.Net;
+using System.Threading.Tasks;
+using RIMAPI.Core;
+using RIMAPI.Http;
+using RIMAPI.Models;
+using RIMAPI.Services;
+using RIMAPI.Helpers;
+
+namespace RIMAPI.Controllers
+{
+    public class PawnController : BaseController
+    {
+        private readonly IColonistService _colonistService;
+        private readonly ICachingService _cachingService;
+
+        public PawnController(IColonistService colonistService, ICachingService cachingService)
+        {
+            _colonistService = colonistService;
+            _cachingService = cachingService;
+        }
+
+        [Get("/api/v1/colonists")]
+        public async Task GetColonists(RimApiContext context)
+        {
+            await _cachingService.CacheAwareResponseAsync(
+                context,
+                "/api/v1/colonists",
+                dataFactory: () => Task.FromResult(_colonistService.GetColonists()),
+                priority: CachePriority.Normal,
+                expirationType: CacheExpirationType.GameTick,
+                gameTicksExpiration: 1800
+            );
+        }
+
+        [Get("/api/v1/colonists/positions")]
+        public async Task GetColonistPositions(RimApiContext context)
+        {
+            await _cachingService.CacheAwareResponseAsync(
+                context,
+                "/api/v1/colonists/positions",
+                dataFactory: () => Task.FromResult(_colonistService.GetColonistPositions()),
+                priority: CachePriority.High,
+                expirationType: CacheExpirationType.GameTick,
+                gameTicksExpiration: 1800
+           );
+        }
+
+        [Get("/api/v1/colonist")]
+        public async Task GetColonist(RimApiContext context)
+        {
+            var pawnId = RequestParser.GetIntParameter(context, "id");
+            var result = _colonistService.GetColonist(pawnId);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/colonists/detailed")]
+        public async Task GetColonistsDetailedV1(RimApiContext context)
+        {
+            await _cachingService.CacheAwareResponseAsync(
+                context,
+                "/api/v1/colonists/detailed",
+                dataFactory: () => Task.FromResult(_colonistService.GetColonistsDetailedV1()),
+                priority: CachePriority.Normal,
+                expirationType: CacheExpirationType.GameTick,
+                gameTicksExpiration: 1800
+            );
+        }
+
+        [Get("/api/v1/colonist/detailed")]
+        public async Task GetColonistDetailedV1(RimApiContext context)
+        {
+            var pawnId = RequestParser.GetIntParameter(context, "id");
+            var result = _colonistService.GetColonistDetailedV1(pawnId);
+            await context.SendJsonResponse(result);
+        }
+
+
+        [Get("/api/v2/colonists/detailed")]
+        public async Task GetColonistsDetailed(RimApiContext context)
+        {
+            await _cachingService.CacheAwareResponseAsync(
+                context,
+                "/api/v2/colonists/detailed",
+                dataFactory: () => Task.FromResult(_colonistService.GetColonistsDetailed()),
+                priority: CachePriority.Normal,
+                expirationType: CacheExpirationType.GameTick,
+                gameTicksExpiration: 1800
+            );
+        }
+
+        [Get("/api/v2/colonist/detailed")]
+        public async Task GetColonistDetailed(RimApiContext context)
+        {
+            var pawnId = RequestParser.GetIntParameter(context, "id");
+            var result = _colonistService.GetColonistDetailed(pawnId);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/colonist/opinion-about")]
+        public async Task GetPawnOpinionAboutPawn(RimApiContext context)
+        {
+            var pawnId = RequestParser.GetIntParameter(context, "id");
+            var otherId = RequestParser.GetIntParameter(context, "other_id");
+            var result = _colonistService.GetOpinionAboutPawn(pawnId, otherId);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/colonist/inventory")]
+        public async Task GetColonistInventory(RimApiContext context)
+        {
+            var pawnId = RequestParser.GetIntParameter(context, "id");
+            var result = _colonistService.GetColonistInventory(pawnId);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/colonist/body/image")]
+        public async Task GetPawnBodyImage(RimApiContext context)
+        {
+            var pawnId = RequestParser.GetIntParameter(context, "id");
+            var result = _colonistService.GetColonistBodyParts(pawnId);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/pawn/portrait/image")]
+        public async Task GetPawnPortraitImage(RimApiContext context)
+        {
+            int pawnId = RequestParser.GetIntParameter(context, "pawn_id");
+            int width = RequestParser.GetIntParameter(context, "width");
+            int height = RequestParser.GetIntParameter(context, "height");
+            string direction = RequestParser.GetStringParameter(context, "direction");
+
+            var result = _colonistService.GetPawnPortraitImage(pawnId, width, height, direction);
+
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/trait-def")]
+        public async Task GetTraitDef(RimApiContext context)
+        {
+            string name = RequestParser.GetStringParameter(context, "name");
+            var result = _colonistService.GetTraitDefDto(name);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/time-assignments")]
+        public async Task GetTimeAssignmentsList(RimApiContext context)
+        {
+            var result = _colonistService.GetTimeAssignmentsList();
+            await context.SendJsonResponse(result);
+        }
+
+        [Post("/api/v1/colonist/time-assignment")]
+        [EndpointMetadata("Schedule pawn assignment during provided hour")]
+        public async Task SetTimeAssignment(RimApiContext context)
+        {
+            PawnTimeAssignmentRequestDto body;
+
+            if (context.Request.HasEntityBody)
+            {
+                body = await context.Request.ReadBodyAsync<PawnTimeAssignmentRequestDto>();
+            }
+            else
+            {
+                body = new PawnTimeAssignmentRequestDto
+                {
+                    PawnId = RequestParser.GetIntParameter(context, "pawn_id"),
+                    Hour = RequestParser.GetIntParameter(context, "hour"),
+                    Assignment = RequestParser.GetStringParameter(context, "assignment")
+                };
+            }
+
+            var result = _colonistService.SetTimeAssignment(body);
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/outfits")]
+        public async Task GetOutfits(RimApiContext context)
+        {
+            var result = _colonistService.GetOutfits();
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/work-list")]
+        public async Task GetWorkList(RimApiContext context)
+        {
+            var result = _colonistService.GetWorkList();
+            await context.SendJsonResponse(result);
+        }
+
+        [Get("/api/v1/work-list/details")]
+        [EndpointMetadata("List all loaded work types, including modded professions and their relevant skills")]
+        public async Task GetDetailedWorkList(RimApiContext context)
+        {
+            await context.SendJsonResponse(ApiResult<System.Collections.Generic.List<WorkTypeDefDto>>.Ok(DefDatabaseHelper.GetWorkTypeDefDtoList()));
+        }
+
+        [Post("/api/v1/colonist/work-priority")]
+        [EndpointMetadata("Set pawn work priorities")]
+        public async Task SetColonistWorkPriority(RimApiContext context)
+        {
+            var body = await context.Request.ReadBodyAsync<WorkPriorityRequestDto>();
+            var result = _colonistService.SetColonistWorkPriority(body);
+            await context.SendJsonResponse(result);
+        }
+
+        [Post("/api/v1/colonists/work-priority")]
+        [EndpointMetadata("Set multiple work priorities to several pawns")]
+        public async Task SetColonistsWorkPriority(RimApiContext context)
+        {
+            var body = await context.Request.ReadBodyAsync<ColonistsWorkPrioritiesRequestDto>();
+            var result = _colonistService.SetColonistsWorkPriority(body);
+            await context.SendJsonResponse(result);
+        }
+
+        [Post("/api/v1/jobs/make/equip")]
+        [EndpointMetadata("Set multiple work priorities to several pawns")]
+        public async Task MakeJobEquip(RimApiContext context)
+        {
+            var mapId = RequestParser.GetMapId(context);
+            var pawnId = RequestParser.GetIntParameter(context, "pawn_id");
+            var itemId = RequestParser.GetIntParameter(context, "item_id");
+            var result = _colonistService.MakeJobEquip(mapId, pawnId, itemId);
+            await context.SendJsonResponse(result);
+        }
+    }
+}
